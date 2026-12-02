@@ -1,0 +1,10 @@
+.git
+.gradle
+.idea
+*.iml
+build
+out
+HELP.md
+.env
+.env.*
+src/main/resources/application-local.properties
