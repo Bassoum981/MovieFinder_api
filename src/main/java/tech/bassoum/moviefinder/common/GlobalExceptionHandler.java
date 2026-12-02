@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import tech.bassoum.moviefinder.movie.MovieNotFoundException;
+import tech.bassoum.moviefinder.omdb.OmdbRejectedRequestException;
 import tech.bassoum.moviefinder.omdb.OmdbUnavailableException;
 
 /**
@@ -20,6 +21,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(MovieNotFoundException.class)
     ProblemDetail handleNotFound(MovieNotFoundException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(OmdbRejectedRequestException.class)
+    ProblemDetail handleOmdbRejected(OmdbRejectedRequestException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler(OmdbUnavailableException.class)

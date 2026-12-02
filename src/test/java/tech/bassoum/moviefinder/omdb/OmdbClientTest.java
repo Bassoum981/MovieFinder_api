@@ -74,6 +74,15 @@ class OmdbClientTest {
     }
 
     @Test
+    void forbidden_isRejectedRequest() {
+        server.expect(queryParam("type", "movie"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThatThrownBy(() -> client.searchMovies("'; DROP TABLE movie;--", null, 1))
+                .isInstanceOf(OmdbRejectedRequestException.class);
+    }
+
+    @Test
     void invalidKey_isUnavailableAndNeverLeaksKey() {
         server.expect(queryParam("i", "tt1375666"))
                 .andRespond(withStatus(HttpStatus.UNAUTHORIZED).contentType(MediaType.APPLICATION_JSON)

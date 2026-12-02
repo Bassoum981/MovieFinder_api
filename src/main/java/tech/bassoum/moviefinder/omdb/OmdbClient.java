@@ -86,6 +86,10 @@ public class OmdbClient {
             return body;
         } catch (RestClientResponseException e) {
             // OMDb renvoie 401 pour une clé invalide ou un quota atteint, avec le détail dans le corps JSON.
+            if (e.getStatusCode().value() == 403) {
+                log.warn("Requête OMDb refusée ({}) : HTTP 403", operation);
+                throw new OmdbRejectedRequestException();
+            }
             String responseBody = e.getResponseBodyAsString();
             if (responseBody.toLowerCase().contains(RATE_LIMIT_ERROR)) {
                 throw failure(operation, RATE_LIMIT_ERROR);

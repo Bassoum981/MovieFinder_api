@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import tech.bassoum.moviefinder.config.SecurityConfig;
 import tech.bassoum.moviefinder.movie.dto.MovieSearchResponse;
 import tech.bassoum.moviefinder.movie.dto.MovieSummaryResponse;
+import tech.bassoum.moviefinder.omdb.OmdbRejectedRequestException;
 import tech.bassoum.moviefinder.omdb.OmdbUnavailableException;
 
 import java.util.List;
@@ -76,6 +77,14 @@ class MovieControllerTest {
         mvc.perform(get("/api/movies/tt0000099").header("X-API-Key", "key-a"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Film introuvable : tt0000099"));
+    }
+
+    @Test
+    void search_rejectedByOmdb_returns400() throws Exception {
+        when(movieService.search("bad", null, 1)).thenThrow(new OmdbRejectedRequestException());
+
+        mvc.perform(get("/api/movies/search").param("q", "bad").header("X-API-Key", "key-a"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
