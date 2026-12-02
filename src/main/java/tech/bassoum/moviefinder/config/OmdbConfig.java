@@ -12,11 +12,11 @@ import java.net.http.HttpClient;
 import java.time.Clock;
 
 @Configuration
-@EnableConfigurationProperties(TmdbProperties.class)
-public class TmdbConfig {
+@EnableConfigurationProperties(OmdbProperties.class)
+public class OmdbConfig {
 
     @Bean
-    RestClient tmdbRestClient(RestClient.Builder builder, TmdbProperties props) {
+    RestClient omdbRestClient(RestClient.Builder builder, OmdbProperties props) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(props.connectTimeout())
                 .build();
@@ -26,7 +26,6 @@ public class TmdbConfig {
         return builder
                 .baseUrl(props.baseUrl())
                 .requestFactory(requestFactory)
-                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + props.apiToken())
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .build();
     }

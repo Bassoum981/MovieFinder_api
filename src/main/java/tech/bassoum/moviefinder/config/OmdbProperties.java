@@ -8,15 +8,13 @@ import org.springframework.validation.annotation.Validated;
 import java.time.Duration;
 
 /**
- * Configuration de l'accès à TMDB, alimentée par les variables d'environnement.
+ * Configuration de l'accès à OMDb, alimentée par les variables d'environnement.
  */
 @Validated
-@ConfigurationProperties(prefix = "moviefinder.tmdb")
-public record TmdbProperties(
+@ConfigurationProperties(prefix = "moviefinder.omdb")
+public record OmdbProperties(
         @NotBlank String baseUrl,
-        @NotBlank String imageBaseUrl,
-        @NotBlank(message = "TMDB_API_TOKEN doit être défini") String apiToken,
-        @NotBlank String language,
+        @NotBlank(message = "OMDB_API_KEY doit être défini") String apiKey,
         @NotNull Duration connectTimeout,
         @NotNull Duration readTimeout,
         @NotNull Duration cacheTtl

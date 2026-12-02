@@ -6,7 +6,7 @@ plugins {
 
 group = 'tech.bassoum'
 version = '0.0.1-SNAPSHOT'
-description = 'MovieFinder API - recherche de films (proxy TMDB + cache MySQL)'
+description = 'MovieFinder API - recherche de films (proxy OMDb + cache MySQL)'
 
 java {
     toolchain {

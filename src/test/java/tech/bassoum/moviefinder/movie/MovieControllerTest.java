@@ -10,10 +10,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import tech.bassoum.moviefinder.config.SecurityConfig;
 import tech.bassoum.moviefinder.movie.dto.MovieSearchResponse;
 import tech.bassoum.moviefinder.movie.dto.MovieSummaryResponse;
-import tech.bassoum.moviefinder.tmdb.TmdbUnavailableException;
+import tech.bassoum.moviefinder.omdb.OmdbUnavailableException;
 
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -33,11 +35,12 @@ class MovieControllerTest {
     @Test
     void search_withValidKey_returns200() throws Exception {
         when(movieService.search("inception", null, 1)).thenReturn(new MovieSearchResponse(1, 1, 1,
-                List.of(new MovieSummaryResponse(27205, "Inception", "Inception", null, null, null, 8.4))));
+                List.of(new MovieSummaryResponse("tt1375666", "Inception", 2010, null))));
 
         mvc.perform(get("/api/movies/search").param("q", "inception").header("X-API-Key", "key-b"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].id").value(27205));
+                .andExpect(jsonPath("$.results[0].id").value("tt1375666"))
+                .andExpect(jsonPath("$.results[0].year").value(2010));
     }
 
     @Test
@@ -55,24 +58,39 @@ class MovieControllerTest {
 
     @Test
     void search_withInvalidParams_returns400() throws Exception {
-        mvc.perform(get("/api/movies/search").param("q", " ").param("page", "0").header("X-API-Key", "key-a"))
+        mvc.perform(get("/api/movies/search").param("q", " ").param("page", "101").header("X-API-Key", "key-a"))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
-    void details_notFound_returns404() throws Exception {
-        when(movieService.getDetails(99)).thenThrow(new MovieNotFoundException(99));
-
-        mvc.perform(get("/api/movies/99").header("X-API-Key", "key-a"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.detail").value("Film introuvable : 99"));
+    void details_withInvalidImdbId_returns400() throws Exception {
+        mvc.perform(get("/api/movies/27205").header("X-API-Key", "key-a"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(movieService);
     }
 
     @Test
-    void details_tmdbDown_returns502() throws Exception {
-        when(movieService.getDetails(1)).thenThrow(new TmdbUnavailableException("down", false, null));
+    void details_notFound_returns404() throws Exception {
+        when(movieService.getDetails("tt0000099")).thenThrow(new MovieNotFoundException("tt0000099"));
 
-        mvc.perform(get("/api/movies/1").header("X-API-Key", "key-a"))
+        mvc.perform(get("/api/movies/tt0000099").header("X-API-Key", "key-a"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Film introuvable : tt0000099"));
+    }
+
+    @Test
+    void details_omdbDown_returns502() throws Exception {
+        when(movieService.getDetails(anyString())).thenThrow(new OmdbUnavailableException("down", false));
+
+        mvc.perform(get("/api/movies/tt0000001").header("X-API-Key", "key-a"))
                 .andExpect(status().isBadGateway());
+    }
+
+    @Test
+    void details_omdbQuotaReached_returns503() throws Exception {
+        when(movieService.getDetails(anyString())).thenThrow(new OmdbUnavailableException("quota", true));
+
+        mvc.perform(get("/api/movies/tt0000001").header("X-API-Key", "key-a"))
+                .andExpect(status().isServiceUnavailable());
     }
 }

@@ -4,15 +4,17 @@ import java.time.LocalDate;
 import java.util.List;
 
 public record MovieDetailsResponse(
-        long id,
+        String id,
         String title,
-        String originalTitle,
+        Integer year,
         LocalDate releaseDate,
-        String overview,
-        String posterUrl,
-        Double voteAverage,
+        String rated,
         Integer runtimeMinutes,
         List<String> genres,
-        String imdbId
+        String director,
+        List<String> actors,
+        String plot,
+        String posterUrl,
+        Double imdbRating
 ) {
 }

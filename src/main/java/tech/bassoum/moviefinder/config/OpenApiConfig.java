@@ -23,7 +23,7 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("MovieFinder API")
                         .version("v1")
-                        .description("Recherche de films (données TMDB, cache MySQL)."))
+                        .description("Recherche de films (données OMDb, cache MySQL)."))
                 .components(new Components().addSecuritySchemes(API_KEY_SCHEME, new SecurityScheme()
                         .type(SecurityScheme.Type.APIKEY)
                         .in(SecurityScheme.In.HEADER)

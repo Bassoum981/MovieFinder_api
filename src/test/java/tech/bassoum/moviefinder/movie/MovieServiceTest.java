@@ -3,14 +3,14 @@ package tech.bassoum.moviefinder.movie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
-import tech.bassoum.moviefinder.config.TmdbProperties;
+import tech.bassoum.moviefinder.config.OmdbProperties;
 import tech.bassoum.moviefinder.movie.dto.MovieDetailsResponse;
 import tech.bassoum.moviefinder.movie.dto.MovieSearchResponse;
-import tech.bassoum.moviefinder.tmdb.TmdbClient;
-import tech.bassoum.moviefinder.tmdb.TmdbUnavailableException;
-import tech.bassoum.moviefinder.tmdb.dto.TmdbMovieDetails;
-import tech.bassoum.moviefinder.tmdb.dto.TmdbMovieSummary;
-import tech.bassoum.moviefinder.tmdb.dto.TmdbSearchResponse;
+import tech.bassoum.moviefinder.omdb.OmdbClient;
+import tech.bassoum.moviefinder.omdb.OmdbUnavailableException;
+import tech.bassoum.moviefinder.omdb.dto.OmdbMovieDetails;
+import tech.bassoum.moviefinder.omdb.dto.OmdbSearchItem;
+import tech.bassoum.moviefinder.omdb.dto.OmdbSearchResponse;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyIterable;
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -33,99 +33,132 @@ import static org.mockito.Mockito.when;
 class MovieServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-02T10:00:00Z");
+    private static final String ID = "tt1375666";
 
-    private TmdbClient tmdbClient;
+    private OmdbClient omdbClient;
     private MovieRepository repository;
     private MovieService service;
 
     @BeforeEach
     void setUp() {
-        tmdbClient = mock(TmdbClient.class);
+        omdbClient = mock(OmdbClient.class);
         repository = mock(MovieRepository.class);
-        TmdbProperties props = new TmdbProperties("https://api.test", "https://img.test/w500", "token", "fr-FR",
+        OmdbProperties props = new OmdbProperties("https://omdb.test", "key",
                 Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofDays(7));
-        service = new MovieService(tmdbClient, repository, new MovieMapper(props), props,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new MovieService(omdbClient, repository, new MovieMapper(), props, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
-    void search_mapsTmdbResultsAndCachesThem() {
-        var summary = new TmdbMovieSummary(27205, "Inception", "Inception", "Un voleur...", "2010-07-15", "/p.jpg", 8.4);
-        when(tmdbClient.searchMovies("inception", 2010, 1))
-                .thenReturn(new TmdbSearchResponse(1, List.of(summary), 1, 1));
+    void search_mapsOmdbResultsAndCachesThem() {
+        var item = new OmdbSearchItem(ID, "Inception", "2010", "https://img.test/p.jpg");
+        when(omdbClient.searchMovies("inception", 2010, 1))
+                .thenReturn(new OmdbSearchResponse(List.of(item), "23", "True", null));
 
         MovieSearchResponse result = service.search("  inception ", 2010, 1);
 
-        assertThat(result.totalResults()).isEqualTo(1);
+        assertThat(result.totalResults()).isEqualTo(23);
+        assertThat(result.totalPages()).isEqualTo(3);
         assertThat(result.results()).singleElement().satisfies(m -> {
-            assertThat(m.id()).isEqualTo(27205);
-            assertThat(m.releaseDate()).isEqualTo(LocalDate.of(2010, 7, 15));
-            assertThat(m.posterUrl()).isEqualTo("https://img.test/w500/p.jpg");
+            assertThat(m.id()).isEqualTo(ID);
+            assertThat(m.year()).isEqualTo(2010);
+            assertThat(m.posterUrl()).isEqualTo("https://img.test/p.jpg");
         });
         verify(repository).saveAll(anyIterable());
     }
 
     @Test
+    void search_withoutResults_returnsEmptyPage() {
+        when(omdbClient.searchMovies(any(), any(), any(Integer.class)))
+                .thenReturn(new OmdbSearchResponse(null, "0", "False", "Movie not found!"));
+
+        MovieSearchResponse result = service.search("zzzz", null, 1);
+
+        assertThat(result.results()).isEmpty();
+        assertThat(result.totalPages()).isZero();
+        verify(repository, never()).saveAll(anyIterable());
+    }
+
+    @Test
     void search_stillAnswersWhenCacheFails() {
-        var summary = new TmdbMovieSummary(1, "Film", null, "", "", null, null);
-        when(tmdbClient.searchMovies(any(), any(), any(Integer.class)))
-                .thenReturn(new TmdbSearchResponse(1, List.of(summary), 1, 1));
+        var item = new OmdbSearchItem("tt0000001", "Film", "N/A", "N/A");
+        when(omdbClient.searchMovies(any(), any(), any(Integer.class)))
+                .thenReturn(new OmdbSearchResponse(List.of(item), "1", "True", null));
         when(repository.findAllById(anyIterable())).thenThrow(new DataIntegrityViolationException("dup"));
 
         MovieSearchResponse result = service.search("film", null, 1);
 
         assertThat(result.results()).singleElement().satisfies(m -> {
-            assertThat(m.releaseDate()).isNull();
+            assertThat(m.year()).isNull();
             assertThat(m.posterUrl()).isNull();
         });
     }
 
     @Test
-    void getDetails_returnsFreshCacheWithoutCallingTmdb() {
-        Movie cached = detailedMovie(NOW.minus(Duration.ofDays(1)));
-        when(repository.findById(42L)).thenReturn(Optional.of(cached));
+    void getDetails_returnsFreshCacheWithoutCallingOmdb() {
+        when(repository.findById(ID)).thenReturn(Optional.of(detailedMovie(NOW.minus(Duration.ofDays(1)))));
 
-        MovieDetailsResponse result = service.getDetails(42);
+        MovieDetailsResponse result = service.getDetails(ID);
 
         assertThat(result.title()).isEqualTo("Cached");
-        assertThat(result.genres()).containsExactly("Action", "Drame");
-        verify(tmdbClient, never()).getMovie(anyLong());
+        assertThat(result.genres()).containsExactly("Action", "Drama");
+        verify(omdbClient, never()).getMovie(anyString());
     }
 
     @Test
-    void getDetails_refreshesStaleCacheFromTmdb() {
-        when(repository.findById(42L)).thenReturn(Optional.of(detailedMovie(NOW.minus(Duration.ofDays(30)))));
-        when(tmdbClient.getMovie(42)).thenReturn(new TmdbMovieDetails(42, "Fresh", "Fresh", "o", "2020-01-01",
-                "/f.jpg", 7.0, 120, List.of(new TmdbMovieDetails.Genre(1, "Comédie")), "tt0000042"));
+    void getDetails_refreshesStaleCacheFromOmdb() {
+        when(repository.findById(ID)).thenReturn(Optional.of(detailedMovie(NOW.minus(Duration.ofDays(30)))));
+        when(omdbClient.getMovie(ID)).thenReturn(new OmdbMovieDetails(ID, "Inception", "2010", "PG-13",
+                "16 Jul 2010", "148 min", "Action, Adventure, Sci-Fi", "Christopher Nolan",
+                "Leonardo DiCaprio, Joseph Gordon-Levitt", "A thief...", "https://img.test/p.jpg", "8.8",
+                "True", null));
 
-        MovieDetailsResponse result = service.getDetails(42);
+        MovieDetailsResponse result = service.getDetails(ID);
 
-        assertThat(result.title()).isEqualTo("Fresh");
-        assertThat(result.runtimeMinutes()).isEqualTo(120);
-        assertThat(result.genres()).containsExactly("Comédie");
+        assertThat(result.title()).isEqualTo("Inception");
+        assertThat(result.releaseDate()).isEqualTo(LocalDate.of(2010, 7, 16));
+        assertThat(result.runtimeMinutes()).isEqualTo(148);
+        assertThat(result.genres()).containsExactly("Action", "Adventure", "Sci-Fi");
+        assertThat(result.actors()).containsExactly("Leonardo DiCaprio", "Joseph Gordon-Levitt");
+        assertThat(result.imdbRating()).isEqualTo(8.8);
         verify(repository).save(any(Movie.class));
     }
 
     @Test
-    void getDetails_servesStaleCacheWhenTmdbIsDown() {
-        when(repository.findById(42L)).thenReturn(Optional.of(detailedMovie(NOW.minus(Duration.ofDays(30)))));
-        when(tmdbClient.getMovie(42)).thenThrow(new TmdbUnavailableException("down", false, null));
+    void getDetails_normalizesNotAvailableValues() {
+        when(repository.findById(ID)).thenReturn(Optional.empty());
+        when(omdbClient.getMovie(ID)).thenReturn(new OmdbMovieDetails(ID, "Obscure", "N/A", "N/A", "N/A",
+                "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "True", null));
 
-        assertThat(service.getDetails(42).title()).isEqualTo("Cached");
+        MovieDetailsResponse result = service.getDetails(ID);
+
+        assertThat(result.year()).isNull();
+        assertThat(result.releaseDate()).isNull();
+        assertThat(result.runtimeMinutes()).isNull();
+        assertThat(result.genres()).isEmpty();
+        assertThat(result.plot()).isNull();
+        assertThat(result.imdbRating()).isNull();
     }
 
     @Test
-    void getDetails_propagatesTmdbErrorWithoutCache() {
-        when(repository.findById(42L)).thenReturn(Optional.empty());
-        when(tmdbClient.getMovie(42)).thenThrow(new MovieNotFoundException(42));
+    void getDetails_servesStaleCacheWhenOmdbIsDown() {
+        when(repository.findById(ID)).thenReturn(Optional.of(detailedMovie(NOW.minus(Duration.ofDays(30)))));
+        when(omdbClient.getMovie(ID)).thenThrow(new OmdbUnavailableException("down", false));
 
-        assertThatThrownBy(() -> service.getDetails(42)).isInstanceOf(MovieNotFoundException.class);
+        assertThat(service.getDetails(ID).title()).isEqualTo("Cached");
+    }
+
+    @Test
+    void getDetails_propagatesNotFoundWithoutCache() {
+        when(repository.findById(ID)).thenReturn(Optional.empty());
+        when(omdbClient.getMovie(ID)).thenThrow(new MovieNotFoundException(ID));
+
+        assertThatThrownBy(() -> service.getDetails(ID)).isInstanceOf(MovieNotFoundException.class);
     }
 
     private static Movie detailedMovie(Instant fetchedAt) {
-        Movie movie = new Movie(42L);
+        Movie movie = new Movie(ID);
         movie.setTitle("Cached");
-        movie.setGenres("Action,Drame");
+        movie.setGenres("Action,Drama");
         movie.setDetailsFetchedAt(fetchedAt);
         return movie;
     }

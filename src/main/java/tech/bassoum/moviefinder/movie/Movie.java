@@ -15,7 +15,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * Film mis en cache depuis TMDB. L'identifiant est l'id TMDB.
+ * Film mis en cache depuis OMDb. L'identifiant est l'id IMDb (ex. tt1375666).
  * {@code detailsFetchedAt} est null tant que seul le résumé (issu d'une recherche) est connu.
  */
 @Entity
@@ -26,30 +26,39 @@ import java.time.LocalDate;
 public class Movie {
 
     @Id
-    private Long id;
+    @Column(length = 12)
+    private String id;
 
     @Column(nullable = false)
     private String title;
 
-    private String originalTitle;
+    @Column(name = "release_year")
+    private Integer year;
 
-    @Column(columnDefinition = "TEXT")
-    private String overview;
+    private LocalDate released;
 
-    private LocalDate releaseDate;
-
-    private String posterPath;
-
-    private Double voteAverage;
+    @Column(length = 20)
+    private String rated;
 
     private Integer runtime;
 
     /** Genres séparés par des virgules. */
-    @Column(length = 500)
     private String genres;
 
-    @Column(length = 20)
-    private String imdbId;
+    @Column(length = 500)
+    private String director;
+
+    /** Acteurs principaux séparés par des virgules. */
+    @Column(length = 500)
+    private String actors;
+
+    @Column(columnDefinition = "TEXT")
+    private String plot;
+
+    @Column(length = 500)
+    private String posterUrl;
+
+    private Double imdbRating;
 
     private Instant detailsFetchedAt;
 
@@ -61,7 +70,7 @@ public class Movie {
     @Column(nullable = false)
     private Instant updatedAt;
 
-    public Movie(Long id) {
+    public Movie(String id) {
         this.id = id;
     }
 }

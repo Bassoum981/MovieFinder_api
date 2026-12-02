@@ -1,107 +1,125 @@
 package tech.bassoum.moviefinder.movie;
 
 import org.springframework.stereotype.Component;
-import tech.bassoum.moviefinder.config.TmdbProperties;
 import tech.bassoum.moviefinder.movie.dto.MovieDetailsResponse;
 import tech.bassoum.moviefinder.movie.dto.MovieSummaryResponse;
-import tech.bassoum.moviefinder.tmdb.dto.TmdbMovieDetails;
-import tech.bassoum.moviefinder.tmdb.dto.TmdbMovieSummary;
+import tech.bassoum.moviefinder.omdb.dto.OmdbMovieDetails;
+import tech.bassoum.moviefinder.omdb.dto.OmdbSearchItem;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * Conversions TMDB -> entité et entité -> réponses API.
+ * Conversions OMDb -> entité et entité -> réponses API.
+ * OMDb renvoie tout en texte et "N/A" pour les valeurs absentes : tout est normalisé ici.
  */
 @Component
 public class MovieMapper {
 
-    private final String imageBaseUrl;
-
-    public MovieMapper(TmdbProperties props) {
-        this.imageBaseUrl = props.imageBaseUrl();
-    }
+    private static final DateTimeFormatter RELEASED_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
+    private static final Pattern YEAR = Pattern.compile("^(\\d{4})");
+    private static final Pattern RUNTIME = Pattern.compile("^(\\d+)\\s*min");
 
     /** Met à jour les champs "résumé" sans écraser les détails déjà connus. */
-    public void applySummary(Movie movie, TmdbMovieSummary src) {
-        movie.setTitle(nonBlankOr(src.title(), src.originalTitle()));
-        movie.setOriginalTitle(src.originalTitle());
-        movie.setOverview(blankToNull(src.overview()));
-        movie.setReleaseDate(parseDate(src.releaseDate()));
-        movie.setPosterPath(blankToNull(src.posterPath()));
-        movie.setVoteAverage(src.voteAverage());
+    public void applySummary(Movie movie, OmdbSearchItem src) {
+        movie.setTitle(titleOrDefault(src.title()));
+        movie.setYear(parseYear(src.year()));
+        movie.setPosterUrl(clean(src.poster()));
     }
 
-    public void applyDetails(Movie movie, TmdbMovieDetails src) {
-        movie.setTitle(nonBlankOr(src.title(), src.originalTitle()));
-        movie.setOriginalTitle(src.originalTitle());
-        movie.setOverview(blankToNull(src.overview()));
-        movie.setReleaseDate(parseDate(src.releaseDate()));
-        movie.setPosterPath(blankToNull(src.posterPath()));
-        movie.setVoteAverage(src.voteAverage());
-        movie.setRuntime(src.runtime() != null && src.runtime() > 0 ? src.runtime() : null);
-        movie.setGenres(src.genres().isEmpty() ? null : src.genres().stream()
-                .map(TmdbMovieDetails.Genre::name)
-                .collect(Collectors.joining(",")));
-        movie.setImdbId(blankToNull(src.imdbId()));
+    public void applyDetails(Movie movie, OmdbMovieDetails src) {
+        movie.setTitle(titleOrDefault(src.title()));
+        movie.setYear(parseYear(src.year()));
+        movie.setReleased(parseReleased(src.released()));
+        movie.setRated(clean(src.rated()));
+        movie.setRuntime(parseRuntime(src.runtime()));
+        movie.setGenres(clean(src.genre()));
+        movie.setDirector(clean(src.director()));
+        movie.setActors(clean(src.actors()));
+        movie.setPlot(clean(src.plot()));
+        movie.setPosterUrl(clean(src.poster()));
+        movie.setImdbRating(parseRating(src.imdbRating()));
     }
 
-    public MovieSummaryResponse toSummary(TmdbMovieSummary src) {
-        return new MovieSummaryResponse(
-                src.id(),
-                nonBlankOr(src.title(), src.originalTitle()),
-                src.originalTitle(),
-                parseDate(src.releaseDate()),
-                blankToNull(src.overview()),
-                posterUrl(src.posterPath()),
-                src.voteAverage());
+    public MovieSummaryResponse toSummary(OmdbSearchItem src) {
+        return new MovieSummaryResponse(src.imdbId(), titleOrDefault(src.title()), parseYear(src.year()),
+                clean(src.poster()));
     }
 
     public MovieDetailsResponse toDetails(Movie movie) {
-        List<String> genres = movie.getGenres() == null ? List.of()
-                : Arrays.stream(movie.getGenres().split(",")).map(String::trim).filter(g -> !g.isEmpty()).toList();
         return new MovieDetailsResponse(
                 movie.getId(),
                 movie.getTitle(),
-                movie.getOriginalTitle(),
-                movie.getReleaseDate(),
-                movie.getOverview(),
-                posterUrl(movie.getPosterPath()),
-                movie.getVoteAverage(),
+                movie.getYear(),
+                movie.getReleased(),
+                movie.getRated(),
                 movie.getRuntime(),
-                genres,
-                movie.getImdbId());
+                splitList(movie.getGenres()),
+                movie.getDirector(),
+                splitList(movie.getActors()),
+                movie.getPlot(),
+                movie.getPosterUrl(),
+                movie.getImdbRating());
     }
 
-    private String posterUrl(String posterPath) {
-        return isBlank(posterPath) ? null : imageBaseUrl + posterPath;
+    /** "N/A", chaîne vide ou null -> null. */
+    static String clean(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() || trimmed.equalsIgnoreCase("N/A") ? null : trimmed;
     }
 
-    /** TMDB renvoie parfois "" ou une date partielle : on tolère en renvoyant null. */
-    static LocalDate parseDate(String value) {
-        if (isBlank(value)) {
-            return null;
-        }
+    /** "2010" ou "2010–2015" -> 2010. */
+    static Integer parseYear(String value) {
+        return firstInt(YEAR, clean(value));
+    }
+
+    /** "148 min" -> 148. */
+    static Integer parseRuntime(String value) {
+        Integer minutes = firstInt(RUNTIME, clean(value));
+        return minutes != null && minutes > 0 ? minutes : null;
+    }
+
+    /** "16 Jul 2010" -> 2010-07-16. */
+    static LocalDate parseReleased(String value) {
+        String cleaned = clean(value);
+        if (cleaned == null) return null;
         try {
-            return LocalDate.parse(value);
+            return LocalDate.parse(cleaned, RELEASED_FORMAT);
         } catch (DateTimeParseException e) {
             return null;
         }
     }
 
-    private static String nonBlankOr(String value, String fallback) {
-        if (!isBlank(value)) return value;
-        return isBlank(fallback) ? "Sans titre" : fallback;
+    static Double parseRating(String value) {
+        String cleaned = clean(value);
+        if (cleaned == null) return null;
+        try {
+            return Double.valueOf(cleaned);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
-    private static String blankToNull(String value) {
-        return isBlank(value) ? null : value;
+    private static Integer firstInt(Pattern pattern, String value) {
+        if (value == null) return null;
+        Matcher m = pattern.matcher(value);
+        return m.find() ? Integer.valueOf(m.group(1)) : null;
     }
 
-    private static boolean isBlank(String value) {
-        return value == null || value.isBlank();
+    private static List<String> splitList(String csv) {
+        return csv == null ? List.of()
+                : Arrays.stream(csv.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    private static String titleOrDefault(String title) {
+        String cleaned = clean(title);
+        return cleaned == null ? "Sans titre" : cleaned;
     }
 }

@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import tech.bassoum.moviefinder.movie.MovieNotFoundException;
-import tech.bassoum.moviefinder.tmdb.TmdbUnavailableException;
+import tech.bassoum.moviefinder.omdb.OmdbUnavailableException;
 
 /**
  * Toutes les erreurs sortent au format ProblemDetail (RFC 9457).
@@ -22,8 +22,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
     }
 
-    @ExceptionHandler(TmdbUnavailableException.class)
-    ProblemDetail handleTmdb(TmdbUnavailableException e) {
+    @ExceptionHandler(OmdbUnavailableException.class)
+    ProblemDetail handleOmdb(OmdbUnavailableException e) {
         HttpStatus status = e.isRateLimited() ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_GATEWAY;
         return ProblemDetail.forStatusAndDetail(status,
                 "Le fournisseur de données films est momentanément indisponible, réessayez plus tard.");
